@@ -1,0 +1,12 @@
+# Gosketch on Netlify: the build is a single dist/index.html (plus icons, manifest and sw.js).
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+# Same-origin proxy to the Go Playground. The app calls https://play.golang.org/compile directly
+# (it sends CORS headers), and falls back to /play-api/* if that direct call is blocked.
+[[redirects]]
+  from = "/play-api/*"
+  to = "https://play.golang.org/:splat"
+  status = 200
+  force = true

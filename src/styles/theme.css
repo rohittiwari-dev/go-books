@@ -1,0 +1,48 @@
+/*
+VOICE: a clear, friendly Go tutor — short sentences, honest trade-offs, a little playful.
+IDEA: the margins of a well-loved Go book; at night it turns into a deep-navy terminal.
+PICTURE: a hand-drawn gopher-ish mascot and wobbly ink diagrams; live editors are the working picture in each lesson.
+COLOUR and TYPE: a clean ruled book page with a fuchsia margin line, Gopher Blue (#00ADD8) and Light Blue (#5DC9E2)
+for actions, Aqua (#00A29C) for success, Fuchsia (#CE3262) for errors, Go Yellow (#FDDD00) sticky notes.
+Night: deep navy (#0d1b2a) with the same accents. Kalam headings, Work Sans body (Go’s brand typeface), JetBrains Mono code.
+LAYOUT: sticky top bar, lesson sidebar, one readable column of cards and playgrounds.
+Theme: explicit variables per [data-mode] (no light-dark(), so older Safari works too).
+*/
+:root, :root[data-mode=light] {
+  color-scheme: light;
+  --paper: #fdfcf8; --grid: #dcecf3; --margin: #f2b8c9; --ink: #0b1f33; --muted: #4a6072;
+  --card: #ffffff; --note: #fff4a8; --hl: #d6f3fa; --brand: #00add8; --brand-hi: #5dc9e2; --on-brand: #04121c;
+  --accent: #007d9c; --good: #00796f; --bad: #ce3262; --warn: #a65f00;
+  --code-bg: #f5fafc; --code-line: #e8f3f8; --shadow: #0b1f33; --sel: #bfe9f5;
+  --term-bg: #0b1f33; --term-ink: #e6f6fb; --on-solid: #ffffff;
+  --t-k: #ce3262; --t-s: #00796f; --t-c: #7b8a97; --t-n: #b35900; --t-m: #7e3fbf; --t-t: #007d9c; --t-f: #005f7a; --t-l: #a61e4d;
+}
+:root[data-mode=dark] {
+  color-scheme: dark;
+  --paper: #0d1b2a; --grid: #15283b; --margin: #4a2234; --ink: #e8f1f7; --muted: #9fb3c4;
+  --card: #12243a; --note: #3a3312; --hl: #0f3a4f; --brand: #00add8; --brand-hi: #5dc9e2; --on-brand: #04121c;
+  --accent: #5dc9e2; --good: #3fd0c8; --bad: #f0709a; --warn: #ffc857;
+  --code-bg: #0a1726; --code-line: #11233a; --shadow: #02070d; --sel: #1d4b63;
+  --term-bg: #050d17; --term-ink: #dff3fa; --on-solid: #04121c;
+  --t-k: #ff7aa8; --t-s: #6ee0d8; --t-c: #7890a5; --t-n: #ffd166; --t-m: #c9a7ff; --t-t: #5dc9e2; --t-f: #8fe3f2; --t-l: #ff9ec0;
+}
+:root { --sk: 255px 15px 225px 15px / 15px 225px 15px 255px; --hand: 'Kalam', 'Comic Sans MS', cursive; --mono: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; }
+* { box-sizing: border-box; min-width: 0; }
+html { scroll-padding-top: 80px; background: var(--paper); }
+body {
+  margin: 0; color: var(--ink); overflow-x: clip; transition: background-color .25s;
+  font: 16.5px/1.65 'Work Sans', system-ui, sans-serif;
+  background-color: var(--paper);
+  /* a ruled book page: horizontal rules plus a margin line on the left */
+  background-image: linear-gradient(90deg, transparent 54px, var(--margin) 54px, var(--margin) 56px, transparent 56px), linear-gradient(var(--grid) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 30px;
+  background-attachment: fixed, scroll;
+}
+button { font: inherit; color: inherit; }
+a { color: var(--accent); }
+.hand { font-family: var(--hand); font-weight: 700; letter-spacing: .2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.ic { font: .88em var(--mono); background: var(--code-line); border: 1px solid var(--grid); border-radius: 5px; padding: 1px 5px; overflow-wrap: anywhere; }
+.grow { flex: 1; }
+pre, code, textarea, .code, .cm-content { tab-size: 4; -moz-tab-size: 4; }
+code, pre, kbd, .ic, .cm-content, .cm-editor, textarea { font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }

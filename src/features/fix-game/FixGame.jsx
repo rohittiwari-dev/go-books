@@ -1,0 +1,169 @@
+// “Fix the error”: broken programs taken from the lessons’ what-if experiments and
+// common-mistake cards, each with its real `go build` / `go vet` error. Edit until it compiles and prints what the original did.
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import Editor from '../../components/Editor.jsx';
+import { Rich } from '../../components/Rich.jsx';
+import { Console } from '../../components/Console.jsx';
+import { store } from '../../lib/storage.js';
+import { norm, KNOWN, TOOLCHAIN } from '../../lib/known-outputs.js';
+import { runLive, playUrl, openInPlayground } from '../../lib/playground-api.js';
+import { PUZZLES, LEVELS, PARTS_IN_GAME, firstDiff, changedLines, same } from './puzzles.js';
+
+const EMPTY = { solved: {}, score: 0, streak: 0, best: 0 };
+
+export default function FixGame({ go }) {
+  const [stats, setStats] = useState(() => ({ ...EMPTY, ...store.get('gosketch-fix', {}) }));
+  const [level, setLevel] = useState(() => store.get('gosketch-fix-level', 'All'));
+  const [topic, setTopic] = useState(() => store.get('gosketch-fix-topic', 'All'));
+  const [hideSolved, setHideSolved] = useState(() => store.get('gosketch-fix-hide', false));
+  const [key, setKey] = useState(() => store.get('gosketch-fix-pos', null));
+  useEffect(() => store.set('gosketch-fix', stats), [stats]);
+  useEffect(() => { store.set('gosketch-fix-level', level); store.set('gosketch-fix-topic', topic); store.set('gosketch-fix-hide', hideSolved); }, [level, topic, hideSolved]);
+
+  const list = useMemo(() => PUZZLES.filter((p) => (level === 'All' || p.level === level) && (topic === 'All' || p.part === topic) && (!hideSolved || !(p.key in stats.solved) || p.key === key)), [level, topic, hideSolved, stats.solved, key]);
+  const idx = Math.max(0, list.findIndex((p) => p.key === key));
+  const puzzle = list[idx];
+  useEffect(() => { if (puzzle && puzzle.key !== key) setKey(puzzle.key); }, [puzzle, key]);
+  useEffect(() => { if (key) store.set('gosketch-fix-pos', key); }, [key]);
+  const move = (d) => { if (list.length) setKey(list[(idx + d + list.length) % list.length].key); };
+
+  const nSolved = Object.keys(stats.solved).length;
+  return (
+    <div className="fix">
+      <h1 className="hand title">Fix the error</h1>
+      <p className="lede">Each card is a real program from the lessons, broken on purpose, with the exact error {TOOLCHAIN} gave from <code>go build</code> or <code>go vet</code>. Edit it until it builds, passes vet <i>and</i> prints what the original printed. Fixes are checked live on the official Go Playground; known answers are recognised instantly.</p>
+      <div className="fix-score">
+        <span className="progress-line">{nSolved} of {PUZZLES.length} fixed</span>
+        <span className="fix-stat"><b>{stats.score}</b> points</span>
+        <span className="fix-stat"><b>{stats.streak}</b> streak{stats.best ? <> · best {stats.best}</> : null}</span>
+      </div>
+      <div className="bar"><i style={{ width: (nSolved / PUZZLES.length) * 100 + '%' }} /></div>
+
+      <div className="exps fix-filters">
+        <span className="exps-label hand">Level</span>
+        {['All', ...LEVELS].map((lv) => <button key={lv} className={'chip' + (level === lv ? ' on' : '')} aria-pressed={level === lv} onClick={() => setLevel(lv)}>{lv}</button>)}
+        <label className="fix-topic">
+          <span className="exps-label hand">Topic</span>
+          <select value={topic} onChange={(e) => setTopic(e.target.value)}>
+            <option value="All">All topics</option>
+            {PARTS_IN_GAME.map((p) => <option key={p} value={p}>{p}</option>)}
+          </select>
+        </label>
+        <label className="fix-hide"><input type="checkbox" checked={hideSolved} onChange={(e) => setHideSolved(e.target.checked)} /> Hide fixed</label>
+      </div>
+
+      {puzzle
+        ? <Puzzle key={puzzle.key} p={puzzle} n={idx + 1} total={list.length} stats={stats} setStats={setStats} move={move} go={go} />
+        : <section className="card"><p>No puzzles match these filters{hideSolved ? ' — you’ve fixed them all! Untick “Hide fixed” to replay.' : '.'}</p></section>}
+    </div>
+  );
+}
+
+function Puzzle({ p, n, total, stats, setStats, move, go }) {
+  const [code, setCode] = useState(p.broken);
+  const [hints, setHints] = useState(0);
+  const [revealed, setRevealed] = useState(false);
+  const [verdict, setVerdict] = useState(null); // {kind:'win'|'no'|'unverified'|'checking', msg, res}
+  const ctl = useRef(null);
+  useEffect(() => () => ctl.current?.abort(), []);
+  const solvedBefore = p.key in stats.solved;
+  const diff = useMemo(() => changedLines(p.broken, p.fixed), [p]);
+
+  const award = (how) => {
+    setStats((s) => {
+      if (p.key in s.solved) return s;
+      const pts = revealed ? 0 : Math.max(4, 10 - 3 * hints);
+      const streak = revealed ? 0 : s.streak + 1;
+      return { ...s, solved: { ...s.solved, [p.key]: pts }, score: s.score + pts, streak, best: Math.max(s.best, streak) };
+    });
+    const pts = revealed ? 0 : Math.max(4, 10 - 3 * hints);
+    setVerdict({ kind: 'win', msg: (solvedBefore ? 'Fixed again. ' : revealed ? 'Fixed (answer revealed, so no points). ' : `Fixed! +${pts} points. `) + how });
+  };
+  const judge = (res) => {
+    if (!res.ok) return setVerdict({ kind: 'no', msg: res.vet ? 'It builds, but go vet still complains. Read the report below.' : 'Still doesn’t build. Read the new error below.', res });
+    if (res.exit) return setVerdict({ kind: 'no', msg: 'It builds now, but it panics or exits with an error at runtime.', res });
+    if (same(res.stdout, p.expected)) return award(res.live ? 'Verified live on the Go Playground.' : `Matches the real ${TOOLCHAIN} output.`);
+    setVerdict({ kind: 'no', msg: 'It compiles, but the output isn’t what the original program printed. Keep the program’s meaning; fix only what the compiler complains about.', res });
+  };
+  const check = async () => {
+    ctl.current?.abort();
+    if (norm(code) === norm(p.broken)) return setVerdict({ kind: 'no', msg: 'That’s still the broken code. Change something first.' });
+    if (norm(code) === norm(p.fixed)) return award('Same as the lesson’s working version.');
+    const known = KNOWN.get(norm(code));
+    if (known) return judge(known);
+    const c = new AbortController();
+    ctl.current = c;
+    setVerdict({ kind: 'checking', msg: 'Building on the Go Playground…' });
+    try {
+      const res = await runLive(code, c.signal);
+      if (!c.signal.aborted) judge(res);
+    } catch (e) {
+      if (c.signal.aborted || e.kind === 'aborted') return;
+      setVerdict({ kind: 'unverified', msg: `Couldn’t verify this fix automatically (${e.message}) and it isn’t the known answer. Run it on the official Playground and compare the output with “Expected output” below.` });
+    }
+  };
+  const giveHint = () => { setHints((h) => Math.min(h + 1, 2)); };
+  const reveal = () => {
+    setRevealed(true);
+    if (!solvedBefore) setStats((s) => ({ ...s, streak: 0 }));
+  };
+  const res = verdict && verdict.res;
+  const lessonGo = () => go(p.lesson, p.anchor);
+
+  return (
+    <section className="pg card fix-card">
+      <div className="pg-head">
+        <span className="dots" aria-hidden="true"><i /><i /><i /></span>
+        <span className="pg-title">{p.title}</span>
+        <span className="badge">{p.level}</span>
+        {solvedBefore && <span className="badge fixed">✓ fixed</span>}
+        <span className="grow" />
+        <span className="fix-count">{n} / {total}</span>
+      </div>
+      <p className="pg-note">From <button className="link" onClick={lessonGo}>{p.lessonTitle}</button> · {p.part} · “{p.context}”</p>
+      <div className="console fix-error">
+        <div className="c-head"><span className="pill bad">{p.vet ? 'go vet failed' : 'Build failed'}</span><span className="src">Real output · {TOOLCHAIN}</span></div>
+        <pre className="c-err-out red">{p.error}</pre>
+      </div>
+      <Editor value={code} onChange={(v) => { setCode(v); if (verdict && verdict.kind !== 'checking') setVerdict(null); }} onRun={check} label={'Fix: ' + p.title} />
+      <div className="pg-actions">
+        <button className="btn primary run" onClick={check} disabled={verdict?.kind === 'checking'}>✔ Check fix</button>
+        <button className="btn sm" onClick={giveHint} disabled={hints >= 2}>💡 Hint {hints ? `(${hints}/2)` : ''}</button>
+        <button className="btn sm" onClick={reveal} disabled={revealed}>Reveal answer</button>
+        {code !== p.broken && <button className="btn sm" onClick={() => { setCode(p.broken); setVerdict(null); }}>↺ Reset</button>}
+        <span className="grow" />
+        <a className="btn ghost sm" href={playUrl(code)} onClick={(e) => openInPlayground(e, code)} target="_blank" rel="noopener noreferrer">Open in Playground ↗</a>
+      </div>
+      {(hints > 0 || revealed) && (
+        <div className="fix-help">
+          {hints >= 1 && <p><b className="hand">Hint 1.</b> <Rich text={p.why} /></p>}
+          {hints >= 2 && <p><b className="hand">Hint 2.</b> Look at line {firstDiff(p.broken, p.fixed)}; that’s where the working version differs.</p>}
+          {revealed && (
+            <div className="fix-reveal">
+              <p><b className="hand">Answer.</b> Around line {diff.line}, change</p>
+              <pre className="code fix-diff"><span className="del">{diff.from.map((l) => '- ' + l).join('\n') || '- (nothing)'}</span>{'\n'}<span className="add">{diff.to.map((l) => '+ ' + l).join('\n') || '+ (delete those lines)'}</span></pre>
+              <button className="btn sm" onClick={() => { setCode(p.fixed); setVerdict(null); }}>Load the fix</button>
+            </div>
+          )}
+        </div>
+      )}
+      {verdict && (
+        <div className={'fix-verdict ' + verdict.kind} aria-live="polite">
+          <p><b>{verdict.kind === 'win' ? '🎉 ' : verdict.kind === 'no' ? '✗ ' : verdict.kind === 'checking' ? '' : '? '}</b>{verdict.msg}</p>
+          {verdict.kind === 'unverified' && <a className="btn sm" href={playUrl(code)} onClick={(e) => openInPlayground(e, code)} target="_blank" rel="noopener noreferrer">Run it on go.dev/play ↗</a>}
+        </div>
+      )}
+      {res && <Console state={{ kind: 'done', res }} code={code} />}
+      <div className="fix-expect">
+        <span className="exps-label hand">Expected output</span>
+        <pre className="c-out">{p.expected || '(no output)'}</pre>
+      </div>
+      <div className="pg-actions fix-nav">
+        <button className="btn sm" onClick={() => move(-1)}>← Previous</button>
+        <button className="btn sm" onClick={lessonGo}>Back to the lesson</button>
+        <span className="grow" />
+        <button className="btn sm" onClick={() => move(1)}>{verdict?.kind === 'win' ? 'Next puzzle →' : 'Skip →'}</button>
+      </div>
+    </section>
+  );
+}
